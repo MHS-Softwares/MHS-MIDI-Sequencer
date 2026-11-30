@@ -32,7 +32,7 @@ from mhs_event_list import EventListDialog
 
 # Número da versão do app - um lugar só pra atualizar a cada release (título
 # da janela e a checagem de atualizações). Mesmo padrão do MHS Style Creator.
-VERSAO_APP = "5.3"
+VERSAO_APP = "5.3.1"
 
 # Nome do repositório no GitHub (github.com/MHS-Softwares/<REPO_GITHUB>) -
 # usado por verificar_atualizacoes_ao_iniciar / PreferenciasDialog pra
@@ -45,24 +45,18 @@ REPO_GITHUB = "MHS-MIDI-Sequencer"
 # e não pode depender de um arquivo externo que talvez não tenha sido
 # empacotado junto no instalador. A cada nova versão, acrescente uma
 # entrada nova aqui.
-MENSAGEM_APOIO = (
-    "\n\n---\n\n"
-    "Se este programa está ajudando você no seu trabalho, considere uma coisa:\n\n"
-    "Ele é feito, do zero, por um músico cego - pensado pra funcionar 100% por "
-    "teclado e leitor de tela, sem depender de enxergar nada na tela. Cada "
-    "correção e cada recurso novo sai de muitas horas de trabalho voluntário, "
-    "pensando em você e em outros músicos com deficiência visual que também "
-    "precisam de uma ferramenta assim.\n\n"
-    "Se puder, considere fazer uma contribuição via Pix ou PayPal, de "
-    "qualquer valor - é um jeito simples de reconhecer esse trabalho e "
-    "ajudar a mantê-lo vivo, sempre recebendo correções e novidades.\n\n"
-    "Chave Pix / PayPal (e-mail): michel.teclado@gmail.com\n"
-    "Destinatário: Michel Henrique da Silva\n\n"
-    "Qualquer valor já faz muita diferença. Muito obrigado por usar o MHS "
-    "MIDI Sequencer!"
-)
+# MENSAGEM_APOIO (o convite pra contribuir, comum a todas as versões) mora em mhs_utils.py: a tela de Changelog e a
+# janela "Atualização disponível" usam a mesma.
+from mhs_utils import MENSAGEM_APOIO
 
 CHANGELOG_TEXTS = {
+    "5.3.1": (
+        "- A mensagem de apoio (Pix) volta a aparecer quando você atualiza pelo programa: ela vem no fim das novidades da janela \"Atualização disponível\". Depois que as novidades passaram a ser lidas ali, a tela de Changelog, onde a mensagem ficava, deixou de abrir na primeira vez da versão nova.\n"
+        "- Quantização (Q, Ctrl+Q e Ctrl+Q da Event List): nova caixa \"Quantizar também o fim das notas (Note Off)\", desmarcada por padrão. Marcada, o fim de cada nota também vai para a grade, e as notas que terminam juntas, como os acordes de violão tocados com o pedal, continuam grudadinhas depois de quantizadas. Uma nota mais curta que meia grade mantém a duração, e o fim nunca corta a nota que recomeça no mesmo tick.\n"
+        "- Efeitos Midi (Ctrl+K), aba Harpa / Strum: nova opção \"Deixar as cordas soando até a próxima palhetada (sem prender o acorde)\", marcada por padrão. Antes todas as notas do acorde acabavam juntas e a palhetada seguinte voltava corda por corda, com um vazio no meio. Agora cada corda soa até ser tocada de novo, como o violonista que não segura as cordas entre as palhetadas. Pausas de verdade e batidas abafadas de propósito (palm mute, chuck) continuam como eram.\n"
+        "- Humanizar (H): a variação de tempo e a de velocity agora começam em 0, para manter a sua dinâmica gravada.\n"
+        "- Corrigido na Quantização de Precisão: o Enter quantizava na própria janela e o programa quantizava de novo logo depois (com Força abaixo de 100 a nota andava duas vezes, e na Event List a quantização ainda mexia no arquivo todo). Agora o Enter confirma e quantiza uma vez só. Também não se perde mais o começo de uma nota repetida na mesma altura nem o de uma nota que atravessa o fim do trecho selecionado."
+    ),
     "5.3": (
         "- Quantização (Q, Ctrl+Q e Ctrl+Q da Event List): nova caixa \"Quantizar também o fim das notas (Note Off)\", desmarcada por padrão. Marcada, o fim de cada nota também vai para a grade, e as notas que terminam juntas, como os acordes de violão tocados com o pedal, continuam grudadinhas depois de quantizadas. Uma nota mais curta que meia grade mantém a duração, e o fim nunca corta a nota que recomeça no mesmo tick.\n"
         "- Efeitos Midi (Ctrl+K), aba Harpa / Strum: nova opção \"Deixar as cordas soando até a próxima palhetada (sem prender o acorde)\", marcada por padrão. Antes todas as notas do acorde acabavam juntas e a palhetada seguinte voltava corda por corda, com um vazio no meio. Agora cada corda soa até ser tocada de novo, como o violonista que não segura as cordas entre as palhetadas. Pausas de verdade e batidas abafadas de propósito (palm mute, chuck) continuam como eram.\n"
