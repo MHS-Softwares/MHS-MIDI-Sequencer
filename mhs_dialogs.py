@@ -172,7 +172,7 @@ class VelocityControlDialog(wx.Dialog):
         panel.SetSizer(vbox)
         
         # Amarra os eventos para atualizar em TEMPO REAL!
-        self.cb_on.Bind(wx.EVT_CHECKBOX, self.on_change_live)
+        self.cb_on.Bind(wx.EVT_CHECKBOX, self.on_change_enable)
         self.sl_min.Bind(wx.EVT_SLIDER, self.on_slider_min)
         self.sl_max.Bind(wx.EVT_SLIDER, self.on_slider_max)
         
@@ -180,8 +180,20 @@ class VelocityControlDialog(wx.Dialog):
         self.btn_cancel.Bind(wx.EVT_BUTTON, self.on_cancel)
         
         self.Bind(wx.EVT_CHAR_HOOK, self.on_key)
-        wx.CallLater(100, self.sl_min.SetFocus)
+        # O foco começa na caixa de ativar/desativar (igual ao Style Creator), não no slider de Velocity Mínimo.
+        self.Bind(wx.EVT_INIT_DIALOG, self.on_init_dialog)
         self.timer_nota = None
+
+    def on_init_dialog(self, event):
+        event.Skip()
+        self.cb_on.SetFocus()
+
+    def on_change_enable(self, event):
+        # Igual ao Style Creator: marcar/desmarcar a caixa vale na hora e o programa fala o estado.
+        self.on_change_live()
+        from mhs_utils import falar_status
+        falar_status("Controle Ativado" if self.cb_on.GetValue() else "Controle Desativado", imediato=True)
+        event.Skip()
 
     def on_change_live(self, event=None):
         # Transfere os valores do painel direto pro programa enquanto está aberto!
@@ -218,7 +230,7 @@ class VelocityControlDialog(wx.Dialog):
         self.tocar_nota_preview(val)
         
         from mhs_utils import falar_status
-        falar_status(f"Mínimo: {val}", imediato=True)
+        falar_status(f"Mínimo {val}", imediato=True)
         event.Skip()
         
     def on_slider_max(self, event):
@@ -231,7 +243,7 @@ class VelocityControlDialog(wx.Dialog):
         self.tocar_nota_preview(val)
         
         from mhs_utils import falar_status
-        falar_status(f"Máximo: {val}", imediato=True)
+        falar_status(f"Máximo {val}", imediato=True)
         event.Skip()
 
     def restaurar(self):

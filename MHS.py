@@ -32,7 +32,7 @@ from mhs_event_list import EventListDialog
 
 # Número da versão do app - um lugar só pra atualizar a cada release (título
 # da janela e a checagem de atualizações). Mesmo padrão do MHS Style Creator.
-VERSAO_APP = "5.3.1"
+VERSAO_APP = "5.4"
 
 # Nome do repositório no GitHub (github.com/MHS-Softwares/<REPO_GITHUB>) -
 # usado por verificar_atualizacoes_ao_iniciar / PreferenciasDialog pra
@@ -50,6 +50,10 @@ REPO_GITHUB = "MHS-MIDI-Sequencer"
 from mhs_utils import MENSAGEM_APOIO
 
 CHANGELOG_TEXTS = {
+    "5.4": (
+        "- Velocity do input (Ctrl+Shift+V): a janela agora abre com o foco na caixa \"Ativar Controle de Velocity no Input\" (antes caía no slider de Velocity Mínimo), como no MHS Style Creator.\n"
+        "- Velocity do input: marcar ou desmarcar a caixa agora fala \"Controle Ativado\" ou \"Controle Desativado\", e os sliders falam \"Mínimo 30\" e \"Máximo 100\" (sem os dois-pontos), igual ao Style Creator."
+    ),
     "5.3.1": (
         "- A mensagem de apoio (Pix) volta a aparecer quando você atualiza pelo programa: ela vem no fim das novidades da janela \"Atualização disponível\". Depois que as novidades passaram a ser lidas ali, a tela de Changelog, onde a mensagem ficava, deixou de abrir na primeira vez da versão nova.\n"
         "- Quantização (Q, Ctrl+Q e Ctrl+Q da Event List): nova caixa \"Quantizar também o fim das notas (Note Off)\", desmarcada por padrão. Marcada, o fim de cada nota também vai para a grade, e as notas que terminam juntas, como os acordes de violão tocados com o pedal, continuam grudadinhas depois de quantizadas. Uma nota mais curta que meia grade mantém a duração, e o fim nunca corta a nota que recomeça no mesmo tick.\n"
