@@ -32,7 +32,7 @@ from mhs_event_list import EventListDialog
 
 # Número da versão do app - um lugar só pra atualizar a cada release (título
 # da janela e a checagem de atualizações). Mesmo padrão do MHS Style Creator.
-VERSAO_APP = "5.4"
+VERSAO_APP = "5.5"
 
 # Nome do repositório no GitHub (github.com/MHS-Softwares/<REPO_GITHUB>) -
 # usado por verificar_atualizacoes_ao_iniciar / PreferenciasDialog pra
@@ -50,6 +50,11 @@ REPO_GITHUB = "MHS-MIDI-Sequencer"
 from mhs_utils import MENSAGEM_APOIO
 
 CHANGELOG_TEXTS = {
+    "5.5": (
+        "- Tocar de qualquer ponto: ao dar Play com o cursor no meio da música, ao pular de lugar tocando ou ao retomar uma pausa, o programa começa com os controles como o MIDI os deixou antes daquele ponto. Se o sustain foi pressionado no compasso 3 e só solto no 5, tocando do compasso 4 ele já soa preso. O mesmo vale para o pitch bend elevado e o alcance dele (RPN), a modulation, a pressão de canal, o sostenuto, o portamento e os controles de som (cutoff, ressonância, ataque, release, vibrato). O que o canal ainda não tinha mexido até o ponto volta ao repouso.\n"
+        "- Corrigido: ao pausar, o programa solta o sustain, a modulation e o pitch bend para não deixar nota presa, mas ao retomar do mesmo ponto eles não voltavam. Agora voltam como estavam, sem a demora de refazer tudo.\n"
+        "- Corrigido: o valor de uma RPN (alcance do pitch bend, afinação) podia ser confundido com o de um NRPN anterior ao tocar do meio da música."
+    ),
     "5.4": (
         "- Velocity do input (Ctrl+Shift+V): a janela agora abre com o foco na caixa \"Ativar Controle de Velocity no Input\" (antes caía no slider de Velocity Mínimo), como no MHS Style Creator.\n"
         "- Velocity do input: marcar ou desmarcar a caixa agora fala \"Controle Ativado\" ou \"Controle Desativado\", e os sliders falam \"Mínimo 30\" e \"Máximo 100\" (sem os dois-pontos), igual ao Style Creator."
@@ -4021,38 +4026,132 @@ class MidiSequencer(wx.Frame):
         except Exception as e:
             from mhs_utils import falar_status
             falar_status(f"Erro ao salvar: {str(e)}", imediato=True)
+    # Controles que o MIDI pode deixar "ligados" num ponto qualquer do arquivo e que precisam estar assim quando o Play começa dali:
+    # número do CC -> valor de repouso (o que o canal tem quando nada mexeu nele). O Bank/Patch, o volume, o pan, o expression, o
+    # reverb, o chorus, as RPN, as NRPN, o pitch bend e a pressão de canal têm tratamento próprio em aplicar_chase_seguro.
+    CCS_DE_ESTADO = {1: 0, 2: 0, 4: 0, 5: 0, 8: 64, 12: 0, 13: 0, 64: 0, 65: 0, 66: 0, 67: 0, 69: 0,
+                     71: 64, 72: 64, 73: 64, 74: 64, 75: 64, 76: 64, 77: 64, 78: 64, 84: 0, 94: 0}
+    # RPN 0 = alcance do pitch bend (só o MSB), RPN 1 = afinação fina (MSB e LSB), RPN 2 = afinação grossa (MSB): valores de repouso
+    RPNS_DE_ESTADO = {0: {6: 2}, 1: {6: 0x40, 38: 0x00}, 2: {6: 0x40}}
+
+    def _estado_dos_controles(self, ate_segundos):
+        """Varre o arquivo e devolve (estado, usados): estado[canal] com o último valor de cada controle ANTES de 'ate_segundos' (como o MIDI
+        os deixou até ali) e usados[canal] com o que o canal mexe em QUALQUER ponto do arquivo (para saber o que precisa voltar ao repouso
+        quando antes do ponto ninguém tinha mexido, mas uma passagem anterior pode ter deixado o teclado fora do repouso)."""
+        estado = {i: {'cc': {}, 'patch': None, 'pitchwheel': None, 'aftertouch': None, 'nrpn_msb': None, 'nrpn_lsb': None,
+                      'nrpns_values': {}, 'rpn_sel': [None, None], 'rpns': {}} for i in range(16)}
+        usados = {i: {'cc': set(), 'pitch': False, 'aftertouch': False, 'rpns': set()} for i in range(16)}
+        sel_total = {i: [None, None] for i in range(16)}        # a seleção RPN seguida no arquivo todo (para o "usados")
+        for ev_time, msg in self.play_events:
+            ch = getattr(msg, 'channel', None)
+            if ch is None:
+                continue
+            antes = ev_time < self.current_playback_time
+            e = estado[ch]
+            if msg.type == 'control_change':
+                c = msg.control
+                if c in self.CCS_DE_ESTADO:
+                    usados[ch]['cc'].add(c)
+                if c == 101:
+                    sel_total[ch][0] = msg.value
+                elif c == 100:
+                    sel_total[ch][1] = msg.value
+                elif c in (99, 98):
+                    sel_total[ch] = [None, None]
+                elif c in (6, 38) and sel_total[ch][0] == 0 and sel_total[ch][1] in self.RPNS_DE_ESTADO:
+                    usados[ch]['rpns'].add(sel_total[ch][1])
+                if not antes:
+                    continue
+                # --- RPN e NRPN: o último endereço escolhido é quem recebe o Data Entry (CC 6 e 38) ---
+                if c == 101:
+                    e['rpn_sel'][0] = msg.value
+                    e['nrpn_msb'] = e['nrpn_lsb'] = None
+                elif c == 100:
+                    e['rpn_sel'][1] = msg.value
+                    e['nrpn_msb'] = e['nrpn_lsb'] = None
+                elif c == 99:
+                    e['nrpn_msb'] = msg.value
+                    e['rpn_sel'] = [None, None]
+                elif c == 98:
+                    e['nrpn_lsb'] = msg.value
+                    e['rpn_sel'] = [None, None]
+                elif c in (6, 38):
+                    sel = e['rpn_sel']
+                    if sel[0] == 0 and sel[1] in self.RPNS_DE_ESTADO:
+                        e['rpns'].setdefault(sel[1], {})[c] = msg.value
+                    elif c == 6 and e['nrpn_msb'] is not None and e['nrpn_lsb'] is not None:
+                        # Salva o valor final atrelado ao Parâmetro (MSB) e à Peça (LSB)
+                        e['nrpns_values'][(e['nrpn_msb'], e['nrpn_lsb'])] = msg.value
+                e['cc'][c] = msg.value
+            elif msg.type == 'program_change':
+                if antes:
+                    e['patch'] = msg.program
+            elif msg.type == 'pitchwheel':
+                usados[ch]['pitch'] = True
+                if antes:
+                    e['pitchwheel'] = msg.pitch
+            elif msg.type == 'aftertouch':
+                usados[ch]['aftertouch'] = True
+                if antes:
+                    e['aftertouch'] = msg.value
+        return estado, usados
+
+    def _enviar_controles_do_ponto(self, estado, usados, so_os_que_a_pausa_solta=False):
+        """Manda ao teclado os controles como o MIDI os deixou antes do ponto de partida: RPN (alcance do pitch bend, afinação), sustain,
+        modulation e demais CCs, pitch bend e pressão de canal. O que o canal mexe em algum ponto do arquivo mas ainda não tinha mexido
+        até aqui volta ao repouso. so_os_que_a_pausa_solta: só o sustain, a modulation e o pitch bend (o que o all_notes_off, da pausa,
+        zera) e só quando valem algo diferente do repouso - usado ao continuar do mesmo ponto sem refazer o resto."""
+        import mido
+        for ch in range(16):
+            e, u = estado[ch], usados[ch]
+            try:
+                if not so_os_que_a_pausa_solta:
+                    for rpn in sorted(set(e['rpns']) | u['rpns']):
+                        valores = dict(self.RPNS_DE_ESTADO[rpn])
+                        valores.update(e['rpns'].get(rpn, {}))
+                        self.output.send(mido.Message('control_change', channel=ch, control=101, value=0))
+                        self.output.send(mido.Message('control_change', channel=ch, control=100, value=rpn))
+                        for c in (6, 38):
+                            if c in valores:
+                                self.output.send(mido.Message('control_change', channel=ch, control=c, value=valores[c]))
+                        self.output.send(mido.Message('control_change', channel=ch, control=101, value=127))
+                        self.output.send(mido.Message('control_change', channel=ch, control=100, value=127))
+                    for c in sorted(set(e['cc']) & set(self.CCS_DE_ESTADO) | u['cc']):
+                        self.output.send(mido.Message('control_change', channel=ch, control=c, value=e['cc'].get(c, self.CCS_DE_ESTADO[c])))
+                else:
+                    for c in (1, 64):
+                        v = e['cc'].get(c, self.CCS_DE_ESTADO[c])
+                        if v != self.CCS_DE_ESTADO[c]:
+                            self.output.send(mido.Message('control_change', channel=ch, control=c, value=v))
+                pitch = e['pitchwheel']
+                if pitch is not None and (pitch != 0 or not so_os_que_a_pausa_solta):
+                    self.output.send(mido.Message('pitchwheel', channel=ch, pitch=pitch))
+                elif pitch is None and u['pitch'] and not so_os_que_a_pausa_solta:
+                    self.output.send(mido.Message('pitchwheel', channel=ch, pitch=0))
+                if not so_os_que_a_pausa_solta:
+                    toque = e['aftertouch']
+                    if toque is not None or u['aftertouch']:
+                        self.output.send(mido.Message('aftertouch', channel=ch, value=toque or 0))
+            except Exception:
+                pass
+
+    def aplicar_controles_ao_continuar(self):
+        """Continuar do MESMO ponto depois de pausar: o all_notes_off da pausa soltou o sustain, a modulation e o pitch bend; eles voltam
+        como o MIDI os deixou antes do ponto (o resto o teclado manteve, por isso o chase inteiro não é refeito)."""
+        if not self.output:
+            return
+        estado, usados = self._estado_dos_controles(self.current_playback_time)
+        self._enviar_controles_do_ponto(estado, usados, so_os_que_a_pausa_solta=True)
+
     def aplicar_chase_seguro(self):
         if not self.output: return
-        
-        # O dicionário ficou mais inteligente: agora rastreia o MSB e LSB do NRPN ativamente!
-        estado_canais = {i: {'cc': {}, 'patch': None, 'pitchwheel': None, 'nrpn_msb': None, 'nrpn_lsb': None, 'nrpns_values': {}} for i in range(16)}
 
-        for ev_time, msg in self.play_events:
-            if ev_time >= self.current_playback_time: break
-            ch = getattr(msg, 'channel', None)
-            if ch is not None:
-                if msg.type == 'control_change':
-                    # --- A INTELIGÊNCIA DO NRPN (Filtros de Bateria e Sintetizador) ---
-                    if msg.control == 99:
-                        estado_canais[ch]['nrpn_msb'] = msg.value
-                    elif msg.control == 98:
-                        estado_canais[ch]['nrpn_lsb'] = msg.value
-                    elif msg.control == 6:
-                        n_msb = estado_canais[ch]['nrpn_msb']
-                        n_lsb = estado_canais[ch]['nrpn_lsb']
-                        if n_msb is not None and n_lsb is not None:
-                            # Salva o valor final atrelado ao Parâmetro (MSB) e à Peça (LSB)
-                            estado_canais[ch]['nrpns_values'][(n_msb, n_lsb)] = msg.value
-                            
-                    estado_canais[ch]['cc'][msg.control] = msg.value
-                elif msg.type == 'program_change': 
-                    estado_canais[ch]['patch'] = msg.program
-                elif msg.type == 'pitchwheel': 
-                    estado_canais[ch]['pitchwheel'] = msg.pitch
+        # O dicionário ficou mais inteligente: agora rastreia o MSB e LSB do NRPN ativamente (e as RPN, o sustain, a modulation...)!
+        estado_canais, controles_usados = self._estado_dos_controles(self.current_playback_time)
 
         import mido
-        import time 
-        
+        import time
+
         for ch in range(16):
             ovr = self.overrides.get(ch, {})
             b_msb = ovr.get("Bank", estado_canais[ch]['cc'].get(0, 0) * 128) // 128 if "Bank" in ovr else estado_canais[ch]['cc'].get(0)
@@ -4063,15 +4162,12 @@ class MidiSequencer(wx.Frame):
 
             patch = ovr.get("Patch", estado_canais[ch].get('patch'))
             if patch is not None: self.output.send(mido.Message('program_change', channel=ch, program=patch))
-            
-            pitch = estado_canais[ch].get('pitchwheel')
-            if pitch is not None: self.output.send(mido.Message('pitchwheel', channel=ch, pitch=pitch))
 
             cc_mapping = {7: "Volume", 10: "Pan", 11: "Expression", 91: "Reverb", 93: "Chorus"}
             for cc_num, prop_name in cc_mapping.items():
                 val = ovr.get(prop_name, estado_canais[ch]['cc'].get(cc_num))
                 if val is not None: self.output.send(mido.Message('control_change', channel=ch, control=cc_num, value=val))
-                
+
             # --- RESTAURANDO OS NRPNS ANTES DE TOCAR ---
             # Aqui o player despeja todas as afinações e filtros de volta no teclado de uma vez!
             for (n_msb, n_lsb), n_val in estado_canais[ch]['nrpns_values'].items():
@@ -4080,6 +4176,10 @@ class MidiSequencer(wx.Frame):
                     self.output.send(mido.Message('control_change', channel=ch, control=98, value=n_lsb))
                     self.output.send(mido.Message('control_change', channel=ch, control=6, value=n_val))
                 except: pass
+
+        # RPN (alcance do pitch bend, afinação), sustain, modulation e demais CCs, pitch bend e pressão de canal: como o MIDI os deixou
+        # antes do ponto de partida (o alcance do pitch bend vai ANTES do pitch bend)
+        self._enviar_controles_do_ponto(estado_canais, controles_usados)
 
         # O "fôlego" de 80ms + o laço abaixo só valem a pena quando existe
         # DE VERDADE alguma configuração de bateria (SysEx ou NRPN) pra
@@ -4173,11 +4273,12 @@ class MidiSequencer(wx.Frame):
         elif resume_limpo:
             # Tocar/Pausar (ou Parar/Tocar) voltando pro MESMO ponto sem
             # editar nada no meio - o teclado já está com Bank/Patch/CC/NRPN
-            # certos (all_notes_off só tira as notas presas, não mexe nisso).
-            # Pula o chase inteiro: nem o sleep de segurança, nem o
+            # certos. Pula o chase inteiro: nem o sleep de segurança, nem o
             # reenvio - é exatamente o "não zera nada" que o Style Creator
-            # já tem ao pausar e voltar.
-            pass
+            # já tem ao pausar e voltar. A exceção é o que o all_notes_off da
+            # pausa SOLTA (sustain, modulation e pitch bend): isso volta como o
+            # MIDI deixou antes do ponto.
+            self.aplicar_controles_ao_continuar()
         else:
             self.aplicar_chase_seguro()
 

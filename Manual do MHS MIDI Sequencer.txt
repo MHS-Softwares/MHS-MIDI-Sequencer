@@ -254,6 +254,19 @@ trabalham sobre um trecho específico da música, marcado por dois pontos:
 - **Ctrl+Espaço** - Pausar / Retomar (retoma exatamente de onde parou, sem
   demora, mesmo em projetos com Drum Setup carregado - desde que nada
   tenha sido editado enquanto estava pausado).
+- **Tocar de qualquer ponto**: ao dar Play com o cursor no meio da música
+  (ou ao pular de lugar tocando, ou ao retomar uma pausa), o programa começa
+  com os controles como o MIDI os deixou antes daquele ponto, não do zero.
+  Se o sustain foi pressionado no compasso 3 e só solto no 5, tocando do
+  compasso 4 ele já soa preso. O mesmo vale para o pitch bend elevado e o
+  alcance dele (RPN), a modulation, a pressão de canal, o sostenuto, o
+  portamento e os controles de som (cutoff, ressonância, ataque, release,
+  vibrato...), além do que já valia para timbre, volume, pan, expression,
+  reverb, chorus e NRPN. O que o canal mexe em algum ponto da música, mas
+  ainda não tinha mexido até o ponto de partida, volta ao repouso (sustain
+  solto, modulation 0, pitch bend no centro, controles de som no meio). Ao
+  pausar o programa solta o sustain, a modulation e o pitch bend para não
+  deixar nota presa; ao retomar do mesmo ponto eles voltam como estavam.
 - **R** - Gravar (é preciso ter ao menos um canal "Armado" com F7 antes).
 - **Ctrl+R** - Gravar aguardando a primeira nota tocada no teclado físico
   para só então começar a gravação de fato.
