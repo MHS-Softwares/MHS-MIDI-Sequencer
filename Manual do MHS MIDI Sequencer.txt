@@ -267,6 +267,11 @@ trabalham sobre um trecho específico da música, marcado por dois pontos:
   solto, modulation 0, pitch bend no centro, controles de som no meio). Ao
   pausar o programa solta o sustain, a modulation e o pitch bend para não
   deixar nota presa; ao retomar do mesmo ponto eles voltam como estavam.
+  As notas também: se uma nota foi pressionada no compasso 3 e só solta no
+  5, ao tocar (ou retomar uma pausa) no compasso 4 ela volta a soar e
+  continua até o ponto onde o MIDI a solta. Ficam de fora a bateria (canal
+  10), os canais mutados (ou fora do solo), e notas que acabam em menos de
+  50 milissegundos depois do ponto. O Transpose do canal é respeitado.
 - **R** - Gravar (é preciso ter ao menos um canal "Armado" com F7 antes).
 - **Ctrl+R** - Gravar aguardando a primeira nota tocada no teclado físico
   para só então começar a gravação de fato.

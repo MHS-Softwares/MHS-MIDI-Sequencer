@@ -32,7 +32,7 @@ from mhs_event_list import EventListDialog
 
 # Número da versão do app - um lugar só pra atualizar a cada release (título
 # da janela e a checagem de atualizações). Mesmo padrão do MHS Style Creator.
-VERSAO_APP = "5.5"
+VERSAO_APP = "5.5.1"
 
 # Nome do repositório no GitHub (github.com/MHS-Softwares/<REPO_GITHUB>) -
 # usado por verificar_atualizacoes_ao_iniciar / PreferenciasDialog pra
@@ -50,6 +50,12 @@ REPO_GITHUB = "MHS-MIDI-Sequencer"
 from mhs_utils import MENSAGEM_APOIO
 
 CHANGELOG_TEXTS = {
+    "5.5.1": (
+        "- Notas seguradas: se uma nota foi pressionada no compasso 3 e só solta no 5, ao dar Play (ou retomar uma pausa) no compasso 4 ela volta a soar e continua até o ponto onde o MIDI a solta, depois do sustain e do pitch bend. Ficam de fora a bateria (canal 10), os canais mutados (ou fora do solo) e as notas que acabam em menos de 50 milissegundos depois do ponto. O Transpose do canal é respeitado.\n"
+        "- Tocar de qualquer ponto: ao dar Play com o cursor no meio da música, ao pular de lugar tocando ou ao retomar uma pausa, o programa começa com os controles como o MIDI os deixou antes daquele ponto. Se o sustain foi pressionado no compasso 3 e só solto no 5, tocando do compasso 4 ele já soa preso. O mesmo vale para o pitch bend elevado e o alcance dele (RPN), a modulation, a pressão de canal, o sostenuto, o portamento e os controles de som (cutoff, ressonância, ataque, release, vibrato). O que o canal ainda não tinha mexido até o ponto volta ao repouso.\n"
+        "- Corrigido: ao pausar, o programa solta o sustain, a modulation e o pitch bend para não deixar nota presa, mas ao retomar do mesmo ponto eles não voltavam. Agora voltam como estavam, sem a demora de refazer tudo.\n"
+        "- Corrigido: o valor de uma RPN (alcance do pitch bend, afinação) podia ser confundido com o de um NRPN anterior ao tocar do meio da música."
+    ),
     "5.5": (
         "- Tocar de qualquer ponto: ao dar Play com o cursor no meio da música, ao pular de lugar tocando ou ao retomar uma pausa, o programa começa com os controles como o MIDI os deixou antes daquele ponto. Se o sustain foi pressionado no compasso 3 e só solto no 5, tocando do compasso 4 ele já soa preso. O mesmo vale para o pitch bend elevado e o alcance dele (RPN), a modulation, a pressão de canal, o sostenuto, o portamento e os controles de som (cutoff, ressonância, ataque, release, vibrato). O que o canal ainda não tinha mexido até o ponto volta ao repouso.\n"
         "- Corrigido: ao pausar, o programa solta o sustain, a modulation e o pitch bend para não deixar nota presa, mas ao retomar do mesmo ponto eles não voltavam. Agora voltam como estavam, sem a demora de refazer tudo.\n"
@@ -4135,6 +4141,60 @@ class MidiSequencer(wx.Frame):
             except Exception:
                 pass
 
+    def notas_seguradas_no_ponto(self, ate_segundos):
+        """Notas que o MIDI deixou PRESSIONADAS no ponto de partida (note on antes dele, note off depois): lista de (canal, nota, velocity),
+        já com o Mute, o Solo e o Transpose dos canais aplicados. A bateria (canal 10) fica de fora: cada batida dela é um golpe, não uma nota
+        que se segura. Uma nota que acaba logo depois do ponto também não volta (só faria um estalo)."""
+        seguras = {}
+        for ev_time, msg in self.play_events:
+            if ev_time >= ate_segundos:
+                break
+            if getattr(msg, 'is_meta', False) or msg.type not in ('note_on', 'note_off'):
+                continue
+            chave = (msg.channel, msg.note)
+            if msg.type == 'note_on' and msg.velocity > 0:
+                seguras[chave] = msg.velocity
+            else:
+                seguras.pop(chave, None)
+        if not seguras:
+            return []
+        fim_da_nota = {}
+        for ev_time, msg in self.play_events:
+            if ev_time < ate_segundos or getattr(msg, 'is_meta', False) or msg.type not in ('note_on', 'note_off'):
+                continue
+            chave = (msg.channel, msg.note)
+            if chave in seguras and chave not in fim_da_nota and (msg.type == 'note_off' or msg.velocity == 0):
+                fim_da_nota[chave] = ev_time
+                if len(fim_da_nota) == len(seguras):
+                    break
+        solos = any(can["Solo"] for can in self.canais)
+        resultado = []
+        for (ch, nota), vel in sorted(seguras.items()):
+            if ch == 9 or self.canais[ch]["Mute"] or (solos and not self.canais[ch]["Solo"]):
+                continue
+            fim = fim_da_nota.get((ch, nota))
+            if fim is not None and fim - ate_segundos < 0.05:
+                continue
+            transp = self.canais[ch].get("Transpose", 0)
+            resultado.append((ch, max(0, min(127, nota + transp)), vel))
+        return resultado
+
+    def retomar_notas_seguradas(self):
+        """Depois do chase (ou de continuar uma pausa): toca de novo as notas que estavam pressionadas no ponto de partida, para que
+        a nota que o MIDI começou no compasso 3 e só solta no 5 continue soando se o Play (ou o continuar) for no compasso 4."""
+        if not self.output:
+            return
+        import mido
+        try:
+            notas = self.notas_seguradas_no_ponto(self.current_playback_time)
+        except Exception:
+            return
+        for ch, nota, vel in notas:
+            try:
+                self.output.send(mido.Message('note_on', channel=ch, note=nota, velocity=vel))
+            except Exception:
+                pass
+
     def aplicar_controles_ao_continuar(self):
         """Continuar do MESMO ponto depois de pausar: o all_notes_off da pausa soltou o sustain, a modulation e o pitch bend; eles voltam
         como o MIDI os deixou antes do ponto (o resto o teclado manteve, por isso o chase inteiro não é refeito)."""
@@ -4279,8 +4339,10 @@ class MidiSequencer(wx.Frame):
             # pausa SOLTA (sustain, modulation e pitch bend): isso volta como o
             # MIDI deixou antes do ponto.
             self.aplicar_controles_ao_continuar()
+            self.retomar_notas_seguradas()
         else:
             self.aplicar_chase_seguro()
+            self.retomar_notas_seguradas()
 
         metro_tipo = str(self.config.get('metro_tipo', 'Midi')).strip().lower()
 
@@ -4364,6 +4426,7 @@ class MidiSequencer(wx.Frame):
                             self.enviar_midi_param(p, v, ch, is_playback=True)
                 else:
                     self.aplicar_chase_seguro()
+                    self.retomar_notas_seguradas()
 
                 start_time = time.time() - (self.current_playback_time / self.live_multiplier) + 0.005
 
