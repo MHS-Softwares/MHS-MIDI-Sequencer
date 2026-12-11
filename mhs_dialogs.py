@@ -275,6 +275,190 @@ class VelocityControlDialog(wx.Dialog):
             self.on_cancel(None)
             return
         event.Skip()
+class VelocityTrechoDialog(wx.Dialog):
+    """Velocity mínimo e máximo nas notas JÁ GRAVADAS (tecla V). Os dois sliders são iguais aos do Velocity
+    do input (Ctrl+Shift+V): falam "Mínimo 55" / "Máximo 100" e tocam uma nota de teste. Espaço toca o trecho
+    com o Velocity novo; Enter aplica; Esc cancela. A conta está em mhs_velocity_trecho.py."""
+
+    def __init__(self, parent):
+        import mhs_velocity_trecho as vt
+        super().__init__(parent, title="Velocity das Notas Gravadas (Mínimo e Máximo)", size=(520, 430))
+        self.parent = parent
+        self.vt = vt
+        self.canais, self.tick_ini, self.tick_fim = vt.alvo_do_trecho(parent)
+        self.atual_min, self.atual_max, self.quantidade = vt.faixa_de_velocity(
+            parent.midi_file.tracks, self.canais, self.tick_ini, self.tick_fim)
+        self.rendered_tracks = None
+        self.preview_eventos = []
+        self.aplicadas = 0
+        self.faixa_nova = (None, None)
+        self.timer_nota = None
+
+        painel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        nomes_canais = ", ".join(str(c + 1) for c in sorted(self.canais))
+        onde = "no trecho marcado com I e O" if self.tick_fim != float('inf') or self.tick_ini > 0 else "na música toda"
+        plural_canal = "Canais" if len(self.canais) > 1 else "Canal"
+        self.resumo = (f"{plural_canal} {nomes_canais}, {onde}: {self.quantidade} notas, "
+                       f"Velocity de {self.atual_min} a {self.atual_max}.")
+        self.lbl_resumo = wx.StaticText(painel, label=self.resumo)
+        vbox.Add(self.lbl_resumo, 0, wx.ALL, 10)
+
+        vbox.Add(wx.StaticText(painel, label="Velocity Mínimo (1 - 127):"), 0, wx.LEFT | wx.RIGHT, 10)
+        self.sl_min = wx.Slider(painel, value=self.atual_min, minValue=1, maxValue=127, style=wx.SL_HORIZONTAL | wx.SL_LABELS)
+        self.sl_min.SetPageSize(1)
+        self.sl_min.SetLineSize(1)
+        self.sl_min.SetName("Velocity Mínimo")
+        vbox.Add(self.sl_min, 0, wx.EXPAND | wx.ALL, 10)
+
+        vbox.Add(wx.StaticText(painel, label="Velocity Máximo (1 - 127):"), 0, wx.LEFT | wx.RIGHT, 10)
+        self.sl_max = wx.Slider(painel, value=self.atual_max, minValue=1, maxValue=127, style=wx.SL_HORIZONTAL | wx.SL_LABELS)
+        self.sl_max.SetPageSize(1)
+        self.sl_max.SetLineSize(1)
+        self.sl_max.SetName("Velocity Máximo")
+        vbox.Add(self.sl_max, 0, wx.EXPAND | wx.ALL, 10)
+
+        vbox.Add(wx.StaticText(painel, label="Modo:"), 0, wx.LEFT | wx.RIGHT, 10)
+        self.ch_modo = wx.Choice(painel, choices=vt.NOMES_DOS_MODOS, name="Modo")
+        self.ch_modo.SetSelection(vt.MODO_PROPORCIONAL)
+        vbox.Add(self.ch_modo, 0, wx.EXPAND | wx.ALL, 10)
+
+        vbox.Add(wx.StaticText(painel, label="Espaço toca o trecho com o Velocity novo. Enter aplica. Esc cancela."),
+                 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        botoes = wx.StdDialogButtonSizer()
+        self.btn_ok = wx.Button(painel, wx.ID_OK, "Aplicar")
+        self.btn_cancel = wx.Button(painel, wx.ID_CANCEL, "Cancelar")
+        botoes.AddButton(self.btn_ok)
+        botoes.AddButton(self.btn_cancel)
+        botoes.Realize()
+        vbox.Add(botoes, 0, wx.ALIGN_RIGHT | wx.ALL, 10)
+        painel.SetSizer(vbox)
+
+        self.sl_min.Bind(wx.EVT_SLIDER, self.on_slider_min)
+        self.sl_max.Bind(wx.EVT_SLIDER, self.on_slider_max)
+        self.ch_modo.Bind(wx.EVT_CHOICE, self.on_modo)
+        self.btn_ok.Bind(wx.EVT_BUTTON, lambda e: self._fechar(wx.ID_OK))
+        self.btn_cancel.Bind(wx.EVT_BUTTON, lambda e: self._fechar(wx.ID_CANCEL))
+        self.Bind(wx.EVT_CHAR_HOOK, self.on_key)
+        self.Bind(wx.EVT_INIT_DIALOG, self.on_init_dialog)
+
+        self.timer_debounce = wx.Timer(self)
+        self.Bind(wx.EVT_TIMER, lambda e: self._renderizar(), self.timer_debounce)
+        self._renderizar()
+
+    def on_init_dialog(self, event):
+        event.Skip()
+        # Foco no Velocity Mínimo (o primeiro campo); o resumo é falado em seguida.
+        self.sl_min.SetFocus()
+        wx.CallLater(500, lambda: self and falar_status(self.resumo, imediato=True))
+
+    def valores(self):
+        return self.sl_min.GetValue(), self.sl_max.GetValue(), self.ch_modo.GetSelection()
+
+    def _renderizar(self):
+        vmin, vmax, modo = self.valores()
+        vt = self.vt
+        self.rendered_tracks, self.aplicadas, self.faixa_nova = vt.aplicar_velocity(
+            self.parent.midi_file.tracks, self.canais, self.tick_ini, self.tick_fim, vmin, vmax, modo)
+        self.preview_eventos = vt.eventos_de_preview(
+            self.rendered_tracks, self.canais, self.tick_ini, self.tick_fim, self.parent.get_sec_at_tick)
+
+    def _agendar_render(self):
+        self.timer_debounce.Start(100, oneShot=True)
+
+    def tocar_nota_preview(self, vel):
+        """Toca um C4 com esse Velocity (igual ao Velocity do input) para ouvir o timbre sem o teclado físico."""
+        saida = getattr(self.parent, 'output', None)
+        if not saida:
+            return
+        ch = min(self.canais)
+        nota = 60
+        try: saida.send(mido.Message('note_off', channel=ch, note=nota, velocity=0))
+        except Exception: pass
+        try: saida.send(mido.Message('note_on', channel=ch, note=nota, velocity=vel))
+        except Exception: pass
+        if self.timer_nota:
+            self.timer_nota.cancel()
+        def _soltar():
+            s = getattr(self.parent, 'output', None)
+            if s:
+                try: s.send(mido.Message('note_off', channel=ch, note=nota, velocity=0))
+                except Exception: pass
+        self.timer_nota = threading.Timer(0.3, _soltar)
+        self.timer_nota.start()
+
+    def on_slider_min(self, event):
+        val = self.sl_min.GetValue()
+        if val > self.sl_max.GetValue():
+            self.sl_max.SetValue(val)
+        self._agendar_render()
+        self.tocar_nota_preview(val)
+        falar_status(f"Mínimo {val}", imediato=True)
+        event.Skip()
+
+    def on_slider_max(self, event):
+        val = self.sl_max.GetValue()
+        if val < self.sl_min.GetValue():
+            self.sl_min.SetValue(val)
+        self._agendar_render()
+        self.tocar_nota_preview(val)
+        falar_status(f"Máximo {val}", imediato=True)
+        event.Skip()
+
+    def on_modo(self, event):
+        self._agendar_render()
+        event.Skip()
+
+    def _parar_preview(self):
+        if getattr(self.parent, 'preview_is_playing', False):
+            self.parent.preview_is_playing = False
+        if self.timer_nota:
+            self.timer_nota.cancel()
+        if hasattr(self.parent, 'all_notes_off'):
+            self.parent.all_notes_off()
+
+    def _fechar(self, codigo):
+        self._parar_preview()
+        self.timer_debounce.Stop()
+        if codigo == wx.ID_OK:
+            self._renderizar()  # garante que vale o que está nos sliders agora
+        self.EndModal(codigo)
+
+    def on_key(self, event):
+        code = event.GetKeyCode()
+        foco = wx.Window.FindFocus()
+        no_botao = isinstance(foco, wx.Button)
+
+        if code in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
+            if no_botao and foco.GetId() == wx.ID_CANCEL:
+                self._fechar(wx.ID_CANCEL)
+            else:
+                self._fechar(wx.ID_OK)
+            return
+        if code == wx.WXK_ESCAPE:
+            self._fechar(wx.ID_CANCEL)
+            return
+        if code == wx.WXK_SPACE and not no_botao:
+            if getattr(self.parent, 'preview_is_playing', False):
+                self._parar_preview()
+                falar_status("Preview parado.", imediato=True)
+            else:
+                self._renderizar()
+                self.parent.play_humanize_preview(self)
+            return
+        event.Skip()
+
+    def aplicar_definitivo(self):
+        self.parent.save_state("Velocity das notas")
+        # Sempre refaz a conta com o que está nos sliders agora (a renderização do debounce pode estar 100 ms atrasada).
+        self._renderizar()
+        self.parent.midi_file.tracks = self.rendered_tracks
+        self.parent.dirty = True
+        self.parent.ler_midi_memoria(reset_canais=False)
+
+
 class RippleEditingDialog(wx.Dialog):
     def __init__(self, parent, current_mode):
         super().__init__(parent, title="Ripple Editing", size=(350, 200))

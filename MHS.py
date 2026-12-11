@@ -32,7 +32,7 @@ from mhs_event_list import EventListDialog
 
 # Número da versão do app - um lugar só pra atualizar a cada release (título
 # da janela e a checagem de atualizações). Mesmo padrão do MHS Style Creator.
-VERSAO_APP = "5.5.1"
+VERSAO_APP = "5.6"
 
 # Nome do repositório no GitHub (github.com/MHS-Softwares/<REPO_GITHUB>) -
 # usado por verificar_atualizacoes_ao_iniciar / PreferenciasDialog pra
@@ -50,6 +50,10 @@ REPO_GITHUB = "MHS-MIDI-Sequencer"
 from mhs_utils import MENSAGEM_APOIO
 
 CHANGELOG_TEXTS = {
+    "5.6": (
+        "- Velocity das notas já gravadas (tecla V, ou menu Ferramentas): ajusta o Velocity mínimo e o máximo das notas que já estão no MIDI, para quando você troca o timbre e o 127 fica forte demais ou puxa uma camada do som que descaracteriza o instrumento. Vale para os canais selecionados e para o trecho marcado com I e O (sem trecho, a música toda). Os dois sliders são iguais aos do Velocity do input: falam \"Mínimo 55\" e \"Máximo 100\" e tocam uma nota de teste a cada ajuste. Na caixa Modo você escolhe: Proporcional (a nota mais fraca vira o mínimo, a mais forte vira o máximo e as do meio se ajustam entre os dois) ou Só limitar (o que passa do máximo desce para o máximo e o que está abaixo do mínimo sobe para o mínimo). O Espaço toca o trecho com o Velocity novo antes de aplicar, o Enter aplica e o Ctrl+Z desfaz.\n"
+        "- Inclui as correções da 5.5.1: as notas pressionadas no ponto de partida voltam ao dar Play do meio, ao pular tocando e ao retomar a pausa, e o Play de qualquer ponto refaz sustain, modulation, pitch bend, RPN, pressão de canal e demais controles."
+    ),
     "5.5.1": (
         "- Notas seguradas: se uma nota foi pressionada no compasso 3 e só solta no 5, ao dar Play (ou retomar uma pausa) no compasso 4 ela volta a soar e continua até o ponto onde o MIDI a solta, depois do sustain e do pitch bend. Ficam de fora a bateria (canal 10), os canais mutados (ou fora do solo) e as notas que acabam em menos de 50 milissegundos depois do ponto. O Transpose do canal é respeitado.\n"
         "- Tocar de qualquer ponto: ao dar Play com o cursor no meio da música, ao pular de lugar tocando ou ao retomar uma pausa, o programa começa com os controles como o MIDI os deixou antes daquele ponto. Se o sustain foi pressionado no compasso 3 e só solto no 5, tocando do compasso 4 ele já soa preso. O mesmo vale para o pitch bend elevado e o alcance dele (RPN), a modulation, a pressão de canal, o sostenuto, o portamento e os controles de som (cutoff, ressonância, ataque, release, vibrato). O que o canal ainda não tinha mexido até o ponto volta ao repouso.\n"
@@ -1474,6 +1478,30 @@ class MidiSequencer(wx.Frame):
         else:
             dlg.restaurar()
             falar_status("Velocity Control cancelado.", imediato=True)
+        wx.CallLater(100, lambda: getattr(self, 'panel', None) and self.panel.SetFocus())
+        dlg.Destroy()
+
+    def abrir_velocity_trecho(self, event):
+        """Tecla V: Velocity mínimo e máximo nas notas já gravadas (canais selecionados, trecho I/O ou música toda)."""
+        from mhs_utils import falar_status
+        if not self.midi_file:
+            falar_status("Nenhum arquivo aberto para ajustar o velocity.", imediato=True)
+            return
+        import mhs_velocity_trecho as vt
+        canais, tick_ini, tick_fim = vt.alvo_do_trecho(self)
+        _, _, quantidade = vt.faixa_de_velocity(self.midi_file.tracks, canais, tick_ini, tick_fim)
+        if quantidade == 0:
+            falar_status("Não há notas nos canais selecionados neste trecho.", imediato=True)
+            return
+        from mhs_dialogs import VelocityTrechoDialog
+        dlg = VelocityTrechoDialog(self)
+        if dlg.ShowModal() == wx.ID_OK:
+            dlg.aplicar_definitivo()
+            menor, maior = dlg.faixa_nova
+            falar_status(f"Velocity ajustado em {dlg.aplicadas} notas. Agora de {menor} a {maior}.", imediato=True)
+            self.atualizar_titulo()
+        else:
+            falar_status("Velocity das notas cancelado.", imediato=True)
         wx.CallLater(100, lambda: getattr(self, 'panel', None) and self.panel.SetFocus())
         dlg.Destroy()
 
@@ -3186,6 +3214,7 @@ class MidiSequencer(wx.Frame):
         quant_off_item = tool_menu.Append(140, "Quantização Offline...\tCtrl+Q")
         quant_rt_item = tool_menu.Append(141, "Quantização Tempo Real (Input)...\tQ")
         humanize_item = tool_menu.Append(142, "Humanizar...\tH")
+        tool_menu.Append(3203, "Velocity das Notas Gravadas (Mínimo e Máximo)...\tV")
         fx_midi_item = tool_menu.Append(143, "Efeitos Midi...\tCtrl+K")
         drum_setup_item = tool_menu.Append(198, "Drum Setup Yamaha XG...\tCtrl+D")
         tool_menu.Append(3201, "Letra do Karaokê (Editor de Sílabas)...\tCtrl+Shift+L")
@@ -3260,6 +3289,7 @@ class MidiSequencer(wx.Frame):
         self.Bind(wx.EVT_MENU, self.abrir_quantizacao_offline, id=140)
         self.Bind(wx.EVT_MENU, self.abrir_quantizacao_realtime, id=141)
         self.Bind(wx.EVT_MENU, self.abrir_humanizar, id=142)
+        self.Bind(wx.EVT_MENU, self.abrir_velocity_trecho, id=3203)
         self.Bind(wx.EVT_MENU, self.abrir_efeitos_midi, id=143)
         self.Bind(wx.EVT_MENU, self.abrir_drum_setup, id=198)
         self.Bind(wx.EVT_MENU, self.abrir_editor_sysex, id=136)

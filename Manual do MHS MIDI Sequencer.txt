@@ -419,6 +419,7 @@ estão na seção 13.
 - Ctrl+Q: Quantização Offline
 - Q: Quantização em Tempo Real (input/gravação)
 - H: Humanizar
+- V: Velocity das notas já gravadas (mínimo e máximo)
 - Ctrl+K: Efeitos Midi (Arpejo, Delay, Harpa/Strum de violão, Bateria)
 - Shift+E: Envelope de Automação de CC
 - Shift+C: Envelope de Tempo (BPM)
@@ -533,6 +534,8 @@ projeto; o efeito de Inserção da voz também não é aplicado.
 - **Quantização Offline...** (Ctrl+Q) - ver seção 12.6.
 - **Quantização Tempo Real (Input)...** (Q) - ver seção 12.7.
 - **Humanizar...** (H) - ver seção 12.8.
+- **Velocity das Notas Gravadas (Mínimo e Máximo)...** (V) - ver seção
+  12.25-B.
 - **Efeitos Midi...** (Ctrl+K) -
   ver seção 12.9 (Arpejo/Delay/Harpa exigem um trecho marcado com I/O;
   Bateria não).
@@ -1020,7 +1023,43 @@ apertar Gravar.
 Recomprime em tempo real a faixa dinâmica das notas recebidas do teclado
 físico: ative o controle e ajuste o Velocity Mínimo e o Velocity Máximo
 aceitos. Toca uma nota de teste a cada ajuste, para você ouvir o efeito
-na hora.
+na hora. Ele só vale para o que você toca ao vivo; para as notas que já
+estão gravadas no MIDI, veja a seção 12.25-B (tecla V).
+
+## 12.25-B Velocity das Notas Gravadas - Mínimo e Máximo (V)
+
+Ajusta o Velocity das notas que já estão no MIDI. Serve, por exemplo,
+quando você troca o timbre do canal e o Velocity 127 fica forte demais ou
+puxa uma camada do som que descaracteriza o instrumento (o violão com
+slider no começo, o harmônico etc.).
+
+Vale para os canais selecionados e para o trecho marcado com I e O; sem
+trecho marcado, vale para a música toda (igual ao Humanizar). Só muda o
+Velocity de quem começa a nota: o fim da nota, o tempo e os controles ficam
+como estão. Ctrl+Z desfaz.
+
+Ao abrir (tecla V, ou menu Ferramentas), o foco cai no Velocity Mínimo e o
+programa fala quantas notas há e o Velocity delas, por
+exemplo: "Canal 1, na música toda: 42 notas, Velocity de 50 a 127". Os
+sliders começam nesses valores, então apertar Enter sem mexer não muda nada.
+
+- **Velocity Mínimo** e **Velocity Máximo** (1 a 127): iguais aos do
+  Velocity do input. Cada ajuste fala "Mínimo 55" ou "Máximo 100" e toca uma
+  nota de teste com aquele Velocity no canal. Se você sobe o mínimo acima do
+  máximo, o máximo sobe junto; se desce o máximo abaixo do mínimo, o mínimo
+  desce junto.
+- **Modo**:
+  - *Proporcional* (padrão): a nota mais fraca do trecho passa a valer o
+    mínimo, a mais forte passa a valer o máximo e as do meio se ajustam
+    proporcionalmente entre os dois. Com mínimo 55 e máximo 100, uma nota
+    50 vira 55, uma nota 127 vira 100 e uma 88 fica por volta de 77.
+  - *Só limitar*: o que passa do máximo desce para o máximo e o que está
+    abaixo do mínimo sobe para o mínimo; as notas que já estão dentro da
+    faixa não mudam.
+- **Espaço** toca o trecho (ou, sem trecho, a partir do cursor) com o
+  Velocity novo, para você ouvir antes de aplicar; Espaço de novo para.
+- **Enter** aplica e fala "Velocity ajustado em 42 notas. Agora de 55 a
+  100". **Esc** cancela sem mudar nada.
 
 ## 12.26 Clonar Configurações do Canal (Ctrl+L)
 
